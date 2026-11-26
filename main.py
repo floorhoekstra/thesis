@@ -77,9 +77,9 @@ def process_file(input_path, output_path, radius, v_res, min_pts, municipal_tree
             print(f"Kon cache niet opslaan: {e}")
 
     # 4. Visualize a few sample trees (Draait nu supersnel uit de cache!)
-    # sample_tree_ids = list(fox_tree.trees.keys())[119:120]
-    # for t_id in sample_tree_ids:
-    #     fox_tree.visualize_tree(tree_id=t_id, alpha=0.8)
+    sample_tree_ids = list(fox_tree.trees.keys())[1:6]  # Visualiseer een paar bomen (bijv. 5)
+    for t_id in sample_tree_ids:
+        fox_tree.visualize_tree(tree_id=t_id, alpha=0.8)
         
     # 5. Output
     t_write_start = time.time()
@@ -105,7 +105,7 @@ if __name__ == "__main__":
     OUTPUT_DIR_NAME = "Output"
     MUNICIPAL_TREES_FILE = "bomen_denhaag.gpkg"  # Optional: Path to municipal trees file (GPKG or CSV)
     REF_EXCEL_PATH = "additional_parameters.xlsx"  # Optional: Path to Appendix 4 reference table for crown growth model
-    WIJK = "schildersbuurt"
+    WIJK = "valkenboskwartier"
     
     # Algorithm parameters
     RADIUS = 2.5              # Search radius
