@@ -77,8 +77,6 @@ def _process_single_tree(args):
         "measured_ca_m2": measured_ca,
         "measured_cv_m3": measured_cv,
         "model_agb_kg_bermudez": calc_agb_bermudez,
-        # "model_agb_kg_bai": calc_agb_bai,
-        # "model_sv_m3": calc_sv,
         "is_municipal": is_municipal,
         "ctat_type": ctat_type
     }
@@ -589,7 +587,7 @@ class FoxTree:
 
         # Puntenwolk weergeven op originele coördinaten
         point_cloud = pv.PolyData(unique_points)
-        plotter.add_mesh(point_cloud, color="#2ecc71", point_size=5, render_points_as_spheres=True, label="Puntenwolk")
+        plotter.add_mesh(point_cloud, color="#2ecc71", point_size=5, render_points_as_spheres=True, label="Point cloud")
 
         # Mesh herstellen naar originele coördinaten voor de visualisatie
         faces = alpha_shape.faces
