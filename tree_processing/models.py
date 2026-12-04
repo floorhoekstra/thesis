@@ -1,367 +1,137 @@
-import os
-import re
-import pandas as pd
-from shapely import points
+"""Kroonmetingen en biomassa op basis van de puntenwolk van een boom.
+
+CROWN_METHOD bepaalt hoe kroonoppervlak, -volume en -polygoon worden bepaald:
+  "convex_hull"  : 2D/3D convex hull (geen parameters; bovengrens, want holtes tellen mee)
+  "voxel"        : aantal bezette voxels (onderschat bij ijle puntenwolken)
+  "voxel_filled" : per xy-kolom alle voxels tussen laagste en hoogste punt gevuld
+"""
+import numpy as np
+from scipy.spatial import ConvexHull
+from shapely.geometry import MultiPoint, MultiPolygon, Polygon, box
+from shapely.ops import unary_union
+
+# --- Instellingen ---------------------------------------------------------
+CROWN_METHOD = "convex_hull"   # "convex_hull", "voxel" of "voxel_filled"
+VOXEL_SIZE = 0.5               # ribbe van een voxel in meter (alleen voor voxel-methodes)
+
+# Bermudez et al., 2026: AGB = exp(a) * (CA * H) ** b
+BERMUDEZ_A = 3.0863
+BERMUDEZ_B = 0.8127
+
+if CROWN_METHOD not in ("convex_hull", "voxel", "voxel_filled"):
+    raise ValueError(f"Onbekende CROWN_METHOD: {CROWN_METHOD}")
+
+
+# --- Hulpfuncties voor voxels ---------------------------------------------
+def _unique_points(points, ndim, min_points):
+    """Unieke punten (eerste `ndim` kolommen), of None bij te weinig punten."""
+    pts = np.unique(np.asarray(points, dtype=float)[:, :ndim], axis=0)
+    return pts if len(pts) >= min_points else None
+
+
+def _voxel_index(pts, size):
+    """Voxelindex per punt, geankerd op het minimum van de boom."""
+    return np.floor((pts - pts.min(axis=0)) / size).astype(int)
+
+
+def _column_extent(idx):
+    """Per bezette (x, y)-kolom: laagste en hoogste bezette z-index."""
+    cols, inverse = np.unique(idx[:, :2], axis=0, return_inverse=True)
+    inverse = inverse.ravel()
+    lo = np.full(len(cols), np.iinfo(int).max)
+    hi = np.full(len(cols), -1)
+    np.minimum.at(lo, inverse, idx[:, 2])
+    np.maximum.at(hi, inverse, idx[:, 2])
+    return cols, lo, hi
+
+
+def _filled_voxels(idx):
+    """Alle voxels tussen laagste en hoogste bezette voxel per kolom."""
+    cols, lo, hi = _column_extent(idx)
+    xy = np.repeat(cols, hi - lo + 1, axis=0)
+    z = np.concatenate([np.arange(a, b + 1) for a, b in zip(lo, hi)])
+    return np.column_stack([xy, z])
+
+
+# --- Metingen -------------------------------------------------------------
+def crown_area(points):
+    """Kroonoppervlak (m2): 2D convex hull, of bezette xy-cellen bij voxel-methodes."""
+    xy = _unique_points(points, ndim=2, min_points=3)
+    if xy is None:
+        return 0.0
+    try:
+        if CROWN_METHOD == "convex_hull":
+            area = ConvexHull(xy - xy.mean(axis=0)).volume   # in 2D is .volume de oppervlakte
+        else:
+            area = len(np.unique(_voxel_index(xy, VOXEL_SIZE), axis=0)) * VOXEL_SIZE ** 2
+        return round(float(area), 2)
+    except Exception:       # bijv. alle punten op een lijn
+        return 0.0
+
+
+def crown_volume(points):
+    """Kroonvolume (m3): 3D convex hull, of aantal voxels * voxelvolume."""
+    pts = _unique_points(points, ndim=3, min_points=4)
+    if pts is None:
+        return 0.0
+    try:
+        if CROWN_METHOD == "convex_hull":
+            volume = ConvexHull(pts - pts.mean(axis=0)).volume
+        else:
+            idx = _voxel_index(pts, VOXEL_SIZE)
+            if CROWN_METHOD == "voxel":
+                n_voxels = len(np.unique(idx, axis=0))
+            else:
+                _, lo, hi = _column_extent(idx)
+                n_voxels = int((hi - lo + 1).sum())
+            volume = n_voxels * VOXEL_SIZE ** 3
+        return round(float(volume), 2)
+    except Exception:       # bijv. alle punten in een vlak
+        return 0.0
+
+
+def crown_polygon(xy):
+    """2D kroonpolygoon: convex hull, of de vereniging van bezette voxelcellen
+    (bij meerdere delen het grootste deel). Geeft None als er geen polygoon is."""
+    xy = _unique_points(xy, ndim=2, min_points=3)
+    if xy is None:
+        return None
+
+    if CROWN_METHOD == "convex_hull":
+        poly = MultiPoint(xy).convex_hull
+    else:
+        cells = np.unique(_voxel_index(xy, VOXEL_SIZE), axis=0)
+        x0, y0 = xy.min(axis=0)
+        s = VOXEL_SIZE
+        poly = unary_union([box(x0 + i * s, y0 + j * s, x0 + (i + 1) * s, y0 + (j + 1) * s)
+                            for i, j in cells])
+        if isinstance(poly, MultiPolygon):
+            poly = max(poly.geoms, key=lambda p: p.area)
+
+    return poly if isinstance(poly, Polygon) and poly.area > 0 else None
+
+
+def voxel_centers(points):
+    """Middelpunten van de voxels van een boom (voor visualisatie), in oorspronkelijke coordinaten."""
+    pts = np.unique(np.asarray(points, dtype=float)[:, :3], axis=0)
+    idx = _voxel_index(pts, VOXEL_SIZE)
+    idx = _filled_voxels(idx) if CROWN_METHOD == "voxel_filled" else np.unique(idx, axis=0)
+    return pts.min(axis=0) + (idx + 0.5) * VOXEL_SIZE
+
+
+def agb_bermudez(crown_area_m2, height_m):
+    """Bovengrondse biomassa (kg) uit kroonoppervlak en boomhoogte."""
+    if crown_area_m2 is None or height_m is None:
+        return None
+    try:
+        agb = np.exp(BERMUDEZ_A) * (crown_area_m2 * height_m) ** BERMUDEZ_B
+        if np.isnan(agb):
+            return None
+        return max(0.0, round(float(agb), 2))
+    except Exception:
+        return None
 
 
 class CrownGrowthModel:
-    """
-    Klasse om groeiparameters (Beta0, Beta1, Beta2) uit Appendix 4 van iTree NL 2.0 op te zoeken
-    en de verwachte kroondiameter (CD) te berekenen.
-    """
-    def __init__(self, ref_excel_path=None):
-        self.ref_data = {}
-        self.genus_data = {}
-        self.ctat_lookup = {}  # <-- Nieuwe dictionary voor C-TAT typen
-        
-        if ref_excel_path and os.path.exists(ref_excel_path):
-            self.load_reference_table(ref_excel_path)
-
-
-    ## Referentietabel inladen
-    def load_reference_table(self, path):
-        """
-        Laadt Appendix 4 in en leest op basis van kolomposities.
-        Vangt lege Species/Cultivar op en koppelt de Genus (geslacht).
-        """
-        try:
-            df_growth = pd.read_excel(path, sheet_name=0)
-            df_growth.columns = [str(c).strip() for c in df_growth.columns]
-
-            for _, row in df_growth.iterrows():
-                # Genus, Species en Cultivar veilig inlezen
-                genus = str(row['Genus']).strip().lower() if pd.notna(row.get('Genus')) else ""
-                species = str(row['Species']).strip().lower() if pd.notna(row.get('Species')) else ""
-                cultivar = str(row['Cultivar']).strip().lower() if pd.notna(row.get('Cultivar')) else ""
-
-                # Vang β0, β1, β2 op (ongeacht de exacte naam, we gebruiken kolom 4, 5 en 6)
-                def to_float(val):
-                    try:
-                        if pd.isna(val):
-                            return 0.0
-                        return float(val)
-                    except:
-                        return 0.0
-
-                b0 = to_float(row.iloc[4]) # β0
-                b1 = to_float(row.iloc[5]) # β1
-                b2 = to_float(row.iloc[6]) # β2
-
-                params = (b0, b1, b2)
-
-                # 1. Opslaan onder volledige combinatie
-                full_name = f"{genus} {species} {cultivar}".strip().replace("  ", " ")
-                if full_name:
-                    self.ref_data[full_name] = params
-
-                # 2. Opslaan onder Genus + Species
-                if genus and species:
-                    self.ref_data[f"{genus} {species}"] = params
-
-                # 3. Opslaan onder alleen Genus (bijv. 'prunus')
-                if genus and genus not in self.genus_data:
-                    self.genus_data[genus] = params
-
-            print(f"Groeimodel geladen: {len(self.ref_data)} specifieke namen en {len(self.genus_data)} geslachten (Genus).")
-
-        except Exception as e:
-            print(f"FOUT bij inladen referentietabel {path}: {e}")
-
-        # C-TAT lookup tabel inladen
-        try:
-            df_ctat = pd.read_excel(path, sheet_name=1)
-            df_ctat.columns = [str(c).strip() for c in df_ctat.columns]
-
-            for _, row in df_ctat.iterrows():
-                species = str(row['Species']).strip() if pd.notna(row.get('Species')) else None
-                # Zoekt kolom 'C-TAT Type' of 'C-TAT\nType' als er een enter in de kolomkop staat
-                ctat_val = row.get('C-TAT Type', row.get('C-TAT\nType', None))
-
-                if species and pd.notna(ctat_val):
-                    # Sla op onder de kleine letters van de soortnaam voor een snelle lookup
-                    self.ctat_lookup[species.lower()] = ctat_val
-
-            print(f"C-TAT lookup geladen: {len(self.ctat_lookup)} typen.")
-
-        except Exception as e:
-            print(f"FOUT bij inladen C-TAT lookup tabel {path}: {e}")
-
-    def get_ctat_type(self, scientific_name):
-        """
-        Zoekt het C-TAT Type op voor een wetenschappelijke naam met een fallback naar Genus.
-        """
-        if not scientific_name or pd.isna(scientific_name):
-            return None
-
-        sci_clean = str(scientific_name).strip().lower()
-
-        # 1. Directe exacte match
-        if sci_clean in self.ctat_lookup:
-            return self.ctat_lookup[sci_clean]
-
-        # 2. Match zonder cultivar (bijv. "Acer cappadocicum 'Rubrum'" -> "Acer cappadocicum")
-        base_species = sci_clean.split("'")[0].replace('"', '').strip()
-        if base_species in self.ctat_lookup:
-            return self.ctat_lookup[base_species]
-
-        # 3. Fallback op Geslacht (bijv. "Acer pseudoplatanus" -> zoekt eerste "Acer")
-        genus = sci_clean.split()[0]
-        for species_key, ctat_val in self.ctat_lookup.items():
-            if species_key.startswith(genus):
-                return ctat_val
-
-        return None
-    
-    # Groeimodel en parameters
-    def get_parameters(self, scientific_name):
-        """
-        Zoekt parameters op. Neemt het eerste woord (Genus) als terugvaloptie.
-        """
-        if not scientific_name or pd.isna(scientific_name):
-            return None, None, None
-            
-        import re
-
-        raw_str = str(scientific_name).strip().lower()
-        
-        # 1. Probeer directe match op de opgeschoonde string
-        clean_exact = raw_str.replace("'", "").replace('"', '')
-        if clean_exact in self.ref_data:
-            return self.ref_data[clean_exact]
-
-        # 2. Verwijder cultivars tussen quotes of haakjes
-        cleaned = re.sub(r"['\"\(].*?['\"\)]", "", raw_str)
-        cleaned = re.sub(r"\s+", " ", cleaned).strip()
-        
-        words = cleaned.split()
-        if not words:
-            return None, None, None
-
-        genus = words[0] # Bijv. 'prunus'
-
-        # 3. Probeer Genus + Species (bijv. 'prunus avium')
-        if len(words) >= 2:
-            genus_species = f"{words[0]} {words[1]}"
-            if genus_species in self.ref_data:
-                return self.ref_data[genus_species]
-
-        # 4. Terugval op Genus (bijv. 'prunus')
-        if genus in self.genus_data:
-            return self.genus_data[genus]
-
-        return None, None, None
-
-    def calculate_crown_diameter(self, scientific_name, age_years):
-        """
-        Berekent CD = beta0 + beta1*age + beta2*(age^2)
-        """
-        b0, b1, b2 = self.get_parameters(scientific_name)
-    
-        if b0 is None or age_years is None or pd.isna(age_years):
-            return None
-            
-        try:
-            age = float(age_years)
-            cd = b0 + (b1 * age) + (b2 * (age ** 2))
-            cd_bounded = min(max(0.0, cd), 4.0)  # Beperk kroondiameter tot max 4m
-            return max(0.0, round(cd_bounded, 2))  # Kroondiameter mag niet negatief zijn
-        except Exception:
-            return None
-
-    # Bereken oppervlakte, volume en biomassa
-    def calculate_crown_area(self, points):
-        """
-        Berekent de kroonoppervlakte (Crown Area) op basis van een 2D Alpha Shape.
-        """
-        import alphashape
-        import numpy as np
-
-        # 1. Unieke punten filteren
-        unique_points = np.unique(points, axis=0)
-
-        if len(unique_points) < 3:
-            return 0.0
-
-        # 2. CENTREER DE PUNTEN ROND HET MIDDELPUNT (0,0)
-        centroid = np.mean(unique_points[:, :2], axis=0)
-        centered_points = unique_points[:, :2] - centroid
-
-        alpha = 0.8  # Vaste alpha
-
-        try:
-            # Genereer Alpha Shape op de gecentreerde punten
-            alpha_shape = alphashape.alphashape(centered_points, alpha)
-
-            # Controleer of het resultaat een echt 2D oppervlak is
-            if hasattr(alpha_shape, 'area'):
-                area = float(alpha_shape.area)
-                if abs(area) < 500.0:  # Als het oppervlak door een instabiele mesh bizar groot is (> 500 m² is vrijwel onmogelijk voor 1 boom)
-                    return abs(round(area, 2))
-
-            # Fallback: Convex hull (alpha = 0.0) als absolute ondergrens voor stabiliteit
-            convex_shape = alphashape.alphashape(centered_points, 0.0)
-            return abs(round(float(convex_shape.area), 2))
-
-        except Exception:
-            return 0.0
-
-    def calculate_crown_volume(self, cd, height):
-        """
-        Berekent het kroondiametervolume (Crown Volume) op basis van de formule:
-        Crown Volume = (1/3) * π * (CD/2)^2 * H
-        waarbij CD = kroondiameter en H = hoogte van de boom.
-        """
-        if cd is None or height is None or pd.isna(cd) or pd.isna(height):
-            return None
-        
-        try:
-            radius = cd / 2.0
-            volume = (1/3) * 3.14159 * (radius ** 2) * height
-            return max(0.0, round(volume, 2))  # Volume mag niet negatief zijn
-        except Exception:
-            return None
-
-    def measure_crown_volume(self, points):
-        """
-        Meet het kroonvolume op basis van een 3D Alpha Shape.
-        Centreert de punten eerst om precisiefouten bij grote RD-coördinaten te voorkomen.
-        """
-        import alphashape
-        import numpy as np
-
-        # 1. Unieke punten filteren
-        unique_points = np.unique(points, axis=0)
-
-        if len(unique_points) < 4:
-            return 0.0
-
-        # 2. CENTREER DE PUNTEN ROND HET MIDDELPUNT (0,0,0)
-        # Dit voorkomt floating-point afrondfouten bij grote RD New coördinaten
-        centroid = np.mean(unique_points, axis=0)
-        centered_points = unique_points - centroid
-
-        alpha = 0.8  # Vaste alpha
-
-        try:
-            # Genereer Alpha Shape op de gecentreerde punten
-            alpha_shape = alphashape.alphashape(centered_points, alpha)
-
-            # Controleer of het resultaat een echt 3D volume (Mesh) is
-            if hasattr(alpha_shape, 'volume'):
-                vol = float(alpha_shape.volume)
-                # Als het volume door een instabiele mesh bizar groot is (> 5000 m³ is vrijwel onmogelijk voor 1 boom)
-                if abs(vol) < 5000.0:
-                    return abs(round(vol, 2))
-
-            # Fallback 1: Als alpha te hoog/instabiel was, probeer een lagere, veiligere alpha (bijv. 0.2)
-            fallback_alpha = alphashape.alphashape(centered_points, 0.2)
-            if hasattr(fallback_alpha, 'volume'):
-                vol = float(fallback_alpha.volume)
-                if abs(vol) < 5000.0:
-                    return abs(round(vol, 2))
-
-            # Fallback 2: Convex hull (alpha = 0.0) als absolute ondergrens voor stabiliteit
-            convex_shape = alphashape.alphashape(centered_points, 0.0)
-            return abs(round(float(convex_shape.volume), 2))
-
-        except Exception:
-            return 0.0
-
-    def calculate_agb_bermudez(self, ca, height):
-        """
-        Berekent AGB (Above Ground Biomass) op basis van de formule:
-        AGB = e^{alpha} * (CA * H)^{beta} like Bermudez et al., 2026
-        waarbij CA = kroonoppervlakte en H = hoogte van de boom.
-        """
-        import numpy as np
-        
-        if ca is None or height is None or pd.isna(ca) or pd.isna(height):
-            return None
-        
-        alpha = 3.0863
-
-        beta = 0.8127
-
-        try:
-            agb = np.exp(alpha) * (ca * height) ** beta
-            return max(0.0, round(agb, 2))  # AGB mag niet negatief zijn
-        except Exception:
-            return None
-
-    def calculate_agb_bai(self, dbh, height):
-        """
-        Berekent AGB (Above Ground Biomass) (kroonbiomassa! niet de stam) op basis van AGB voor branches, fruits en leaves (Bai et al., 2020):
-        AGB_branch = 0.0061 * (DBH^2 *H)^0.8905
-        AGB_leaf = 0.2650*(DBH^2 *H)^0.4701
-        AGB_fruit = 0.0342 * (DBH^2 *H)^0.5779
-        AGB = AGB_branch + AGB_leaf + AGB_fruit
-        waarbij DBH = diameter at breast height en H = hoogte van de boom.
-        """
-        import numpy as np
-
-        if dbh is None or height is None or pd.isna(dbh) or pd.isna(height):
-            return None
-        try:
-            dbh = float(dbh)
-            height = float(height)
-
-            if dbh < 2.0:
-                dbh = dbh * 100
-
-            AGB_branch = 0.0061 * (dbh ** 2 * height) ** 0.8905
-            AGB_leaf = 0.2650 * (dbh ** 2 * height) ** 0.4701
-            AGB_fruit = 0.0342 * (dbh ** 2 * height) ** 0.5779
-            AGB = AGB_branch + AGB_leaf + AGB_fruit
-            return max(0.0, round(AGB, 2))  # AGB mag niet negatief zijn
-        except Exception:
-            return None
-
-    def parse_dbh_range_to_mean(self, dbh_value):
-        """
-        Zet een DBH attribuut om naar het gemiddelde als zwevendekommagetal (in meters).
-        Ondersteunt:
-        - Ranges: "20-30", "20 - 30 cm", "0.2-0.3 m", "20 tot 30"
-        - Enkele waarden: "25", "25 cm", "0.25 m"
-        """
-        if dbh_value is None or dbh_value != dbh_value:  # Controleert ook op NaN (pd.isna)
-            return None
-
-        # Omzetten naar string en opschonen
-        val_str = str(dbh_value).lower().replace(',', '.').strip()
-
-        # Controleer of de waarde expliciet in meters is aangegeven (bijv. "0.25 m")
-        is_meters = 'm' in val_str and 'cm' not in val_str
-
-        # Zoek alle getallen (inclusief decimalen) in de tekst
-        numbers = [float(n) for n in re.findall(r"\d+\.?\d*", val_str)]
-
-        if not numbers:
-            return None
-
-        # Als er een range van 2 getallen is gevonden (bijv. 20 en 30)
-        if len(numbers) >= 2:
-            mean_val = sum(numbers[:2]) / 2.0
-        else:
-            mean_val = numbers[0]
-
-        return mean_val
-
-    def calculate_stem_volume(self, dbh, height):
-        """
-        Berekent het stamvolume (Stem Volume) op basis van de formule:
-        ln(stem volume) = ln(a) + b * ln(DBH)
-        """
-        import numpy as np
-        
-        if dbh is None or height is None or pd.isna(dbh) or pd.isna(height):
-            return None
-        
-        a = 0.0002143  
-        b = 2.099     
-
-        try:
-            stem_volume = np.exp(np.log(a) + b * np.log(dbh))
-            return max(0.0, round(stem_volume, 2))  # Stamvolume mag niet negatief zijn
-        except Exception:
-            return None
-        
+    """Leeg restant: oude *_fox_tree_cache.pkl bestanden verwijzen nog naar
+    deze klasse. Mag weg zodra alle caches opnieuw zijn aangemaakt."""
