@@ -12,16 +12,16 @@ from shapely.ops import unary_union
 # =====================================================================
 # CONFIG - only edit this block when switching neighbourhood
 # =====================================================================
-NEIGHBOURHOOD = "valkenboskwartier"            # folder / file prefix
-NEIGHBOURHOOD_NAME = "Valkenboskwartier"       # name as in the boundary file
+NEIGHBOURHOOD = "zorgvliet"            # folder / file prefix
+NEIGHBOURHOOD_NAME = "Zorgvliet"       # name as in the boundary file
 
 BASE = r"C:\Floor\Documenten\ENV-year-2\Thesis\Data"
 NBH_DIR = os.path.join(BASE, NEIGHBOURHOOD)
 
 # Neighbourhood-specific inputs
 CITY_GRID_PATH = os.path.join(BASE, "den_haag_grid_land_only.gpkg")
-TREES_PATH  = os.path.join(NBH_DIR, f"{NEIGHBOURHOOD}_met_lai.gpkg")
-TREES_LAI_PATH = os.path.join(NBH_DIR, f"{NEIGHBOURHOOD}_met_lai.gpkg")
+TREES_PATH  = os.path.join(NBH_DIR, f"{NEIGHBOURHOOD}_alle_boom_features.gpkg")
+TREES_LAI_PATH = os.path.join(NBH_DIR, f"{NEIGHBOURHOOD}_alle_boom_features.gpkg")
 OUTPUT_PATH = os.path.join(NBH_DIR, f"master_grid_{NEIGHBOURHOOD}.gpkg")
 
 # City-wide inputs
@@ -139,11 +139,11 @@ def add_tree_features(grid):
     inter = gpd.overlay(trees, grid[["grid_id", "geometry"]], how="intersection")
     ratio = inter.geometry.area / inter["orig_area"]
 
-    inter["tree_volume"] = inter["measured_cv_m3"] * ratio
-    inter["crown_projection_area"] = inter["measured_ca_m2"] * ratio
-    inter["biomass"] = inter["model_agb_kg_bermudez"] * ratio
+    inter["crown_volume"] = inter["crown_volume"] * ratio
+    inter["crown_projection_area"] = inter["crown_area"] * ratio
+    inter["biomass"] = inter["biomass"] * ratio
 
-    cols = ["tree_volume", "crown_projection_area", "biomass"]
+    cols = ["crown_volume", "crown_projection_area", "biomass"]
     sums = inter.groupby("grid_id")[cols].sum().round(2).reset_index()
 
     grid = grid.merge(sums, on="grid_id", how="left")
