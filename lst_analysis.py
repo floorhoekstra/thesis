@@ -86,9 +86,9 @@ TIME_OF_DAY_ORDER = ["Morning", "Afternoon", "Evening", "Night"]
 TOD_COLORS = {"Morning": "#ed8936", "Afternoon": "#c53030", "Evening": "#805ad5", "Night": "#1a365d"}
 
 # Columns used for the driver maps and the predictor-vs-LST plots
-DRIVER_COLUMNS = ["crown_volume", "percentage_verharding", "sky_view_factor", "dist_to_sea_m"]
+DRIVER_COLUMNS = ["crown_volume", "percentage_verharding", "sky_view_factor_knmi", "dist_to_sea_m", "albedo"]
 # Columns used in the MLR / GAM models
-MODEL_PREDICTORS = ["crown_volume", "percentage_verharding", "sky_view_factor", "dist_to_sea_m"]
+MODEL_PREDICTORS = ["crown_volume", "percentage_verharding", "sky_view_factor_knmi", "dist_to_sea_m", "albedo"]
 
 # column -> (axis label, colormap for maps)
 COLUMN_INFO = {
@@ -97,8 +97,9 @@ COLUMN_INFO = {
     "percentage_combined_shadow": ("Combined shadow (%)", "Greys"),
     "dist_to_sea_m": ("Distance to sea (m)", "Greys"),
     "dist_to_sea_km": ("Distance to sea (km)", "Greys"),
-    "sky_view_factor": ("Sky view factor", "Greys"),
+    "sky_view_factor_knmi": ("Sky view factor (KNMI)", "Greys"),
     "pai": ("Plant area index", "Greens"),
+    "albedo": ("Albedo", "Greys"),
 }
 
 # =============================================================================
@@ -238,7 +239,15 @@ class Study:
         self.grids = {}
         for name, gdf in grids.items():
             gdf = add_distance_columns(add_tod_means(gdf.copy()))
-            self.grids[name] = gdf
+            self.grids = {}
+            for name, gdf in grids.items():
+                gdf = gdf.copy()
+                if "albedo" in gdf.columns:
+                    alb = pd.to_numeric(gdf["albedo"], errors="coerce")
+                    # Keep physically plausible snow-free albedo; set clouds / artifacts to NaN
+                    gdf["albedo"] = alb.where((alb > 0) & (alb <= 0.5), np.nan)
+                gdf = add_distance_columns(add_tod_means(gdf))
+                self.grids[name] = gdf
         self.hoods = list(self.grids)
         self.tods = list(TIME_OF_DAY_ORDER)
         self.save_dir = Path(save_dir) if save_dir else None

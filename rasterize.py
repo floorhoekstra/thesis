@@ -1,19 +1,41 @@
 import os
 import re
 import glob
-from datetime import datetime
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import geopandas as gpd
 import rasterio
 from exactextract import exact_extract
 from shapely.ops import unary_union
+import pandas as pd
 
 # =====================================================================
 # CONFIG - only edit this block when switching neighbourhood
 # =====================================================================
-NEIGHBOURHOOD = "zorgvliet"            # folder / file prefix
-NEIGHBOURHOOD_NAME = "Zorgvliet"       # name as in the boundary file
+NEIGHBOURHOOD = "bomenbuurt"            # folder / file prefix
+NEIGHBOURHOOD_NAME = "Bomen- en Bloemenbuurt"       # name as in the boundary file
+
+NEIGHBOURHOODS = {
+    "bomenbuurt": "Bomen- en Bloemenbuurt",
+    "centrum": "Centrum",
+    "duindorp": "Duindorp",
+    "duinoord": "Duinoord",
+    "geuzenkwartier": "Geuzen- en Statenkwartier",
+    "groentemarkt": "Groente- en Fruitmarkt",
+    "regentessekwartier": "Regentessekwartier",
+    "rustenburg": "Rustenburg en Oostbroek",
+    "scheveningen": "Scheveningen",
+    "schildersbuurt": "Schildersbuurt",
+    "stationsbuurt": "Stationsbuurt",
+    "transvaalkwartier": "Transvaalkwartier",
+    "valkenboskwartier": "Valkenboskwartier",
+    "vogelwijk": "Vogelwijk",
+    "zeeheldenkwartier": "Zeeheldenkwartier",
+    "zorgvliet": "Zorgvliet",
+    }
+SKIP_EXISTING = True  # if True, skip rasterization if the output file already exists
 
 BASE = r"C:\Floor\Documenten\ENV-year-2\Thesis\Data"
 NBH_DIR = os.path.join(BASE, NEIGHBOURHOOD)
@@ -29,6 +51,9 @@ BOUNDARIES_PATH = os.path.join(BASE, "wijken_denhaag.gpkg")   # <- adjust
 BOUNDARIES_NAME_COL = "name"                               # <- adjust
 COAST_PATH = os.path.join(BASE, "den_haag_coastline.gpkg")
 ECOSTRESS_DIR = os.path.join(BASE, "ECOSTRESS_whole", "ECOSTRESS_sharp", "sharp")
+KNMI_PATH = os.path.join(BASE, "weer_data_knmi.txt")
+KNMI_STATION = 260  # De Bilt
+NL_TZ = ZoneInfo("Europe/Amsterdam")
 
 # City-wide grids that already hold percentages per cell.
 # {file: {column in that file: column name in the output}}
@@ -39,12 +64,15 @@ CITY_GRIDS = {
         "percentage_combined_schaduw": "percentage_combined_shadow",
     },
     os.path.join(BASE, "den_haag_grid_verharding_onverharding_water.gpkg"): {  # <- adjust filename
-        "percentage_verharding": "percentage_verharding",           # <- adjust column names
-        "percentage_onverhard":  "percentage_onverhard",
+        "percentage_verharding": "percentage_paved",           # <- adjust column names
+        "percentage_onverhard":  "percentage_unpaved",
         "percentage_water":      "percentage_water",
     },
-    os.path.join(BASE, "hague_grid_svf_buildings.gpkg"): {
-        "svf_dtm_bag_mean": "sky_view_factor",
+    os.path.join(BASE, "den_haag_grid_sky_view_factor.gpkg"): {
+        "svf_mean": "sky_view_factor",
+    },
+    os.path.join(BASE, "den_haag_grid_albedo.gpkg"): {
+        "_mean": "albedo",
     },
 }
 
@@ -54,6 +82,17 @@ METRIC_CRS = "EPSG:28992"  # RD New (meters)
 # =====================================================================
 # HELPERS
 # =====================================================================
+def set_neighbourhood(prefix, name):
+    """Re-point all neighbourhood-specific paths. The functions read these
+    globals at call time, so this is all that is needed to switch."""
+    global NEIGHBOURHOOD, NEIGHBOURHOOD_NAME, NBH_DIR
+    global TREES_PATH, TREES_LAI_PATH, OUTPUT_PATH
+    NEIGHBOURHOOD, NEIGHBOURHOOD_NAME = prefix, name
+    NBH_DIR = os.path.join(BASE, prefix)
+    TREES_PATH = os.path.join(NBH_DIR, f"{prefix}_alle_boom_features.gpkg")
+    TREES_LAI_PATH = TREES_PATH
+    OUTPUT_PATH = os.path.join(NBH_DIR, f"master_grid_{prefix}.gpkg")
+
 def to_raster_crs(gdf, raster_path):
     """Return a copy of gdf in the raster's CRS (original is left untouched)."""
     with rasterio.open(raster_path) as src:
@@ -150,8 +189,9 @@ def add_tree_features(grid):
     grid[cols] = grid[cols].fillna(0)
     return grid
 
-def add_cell_pai_ret(grid, lai_path=TREES_LAI_PATH):
+def add_cell_pai_ret(grid, lai_path=None):
   """Bereken per 20x20 m gridcel het gemiddelde van pai_ret over de hele cel (inclusief open ruimte)."""
+  lai_path = lai_path or TREES_LAI_PATH
   grid = grid.copy()
   grid["_cell_area"] = grid.geometry.area
 
@@ -188,88 +228,199 @@ def add_cell_pai_ret(grid, lai_path=TREES_LAI_PATH):
       .round(2)
   )
   return grid.drop(columns=["_cell_area"])
+
+def load_knmi_heatwave_lookup(knmi_path=KNMI_PATH, station=KNMI_STATION):
+  """Geeft een dict terug: {'YYYY-MM-DD': 'heatwave' | 'no_heatwave'} voor De Bilt (260)."""
+  header_cols = None
+  with open(knmi_path, "r", encoding="utf-8", errors="replace") as f:
+    for line in f:
+      stripped = line.lstrip("#").strip()
+      if stripped.startswith("STN") and "YYYYMMDD" in stripped:
+        header_cols = [c.strip() for c in stripped.split(",")]
+        break
+
+  if header_cols:
+    knmi = pd.read_csv(
+        knmi_path,
+        comment="#",
+        header=None,
+        names=header_cols,
+        skipinitialspace=True,
+    )
+  else:
+    knmi = pd.read_csv(knmi_path, comment="#", skipinitialspace=True)
+
+  knmi.columns = [c.strip() for c in knmi.columns]
+  knmi["STN"] = pd.to_numeric(knmi["STN"], errors="coerce")
+  knmi = knmi[knmi["STN"] == station].copy()
+
+  if knmi.empty:
+    raise ValueError(
+        f"Station {station} (De Bilt) niet gevonden in {knmi_path}."
+    )
+
+  knmi["date"] = pd.to_datetime(
+      knmi["YYYYMMDD"].astype(str).str.strip(), format="%Y%m%d"
+  )
+  knmi["tx_c"] = pd.to_numeric(knmi["TX"], errors="coerce") / 10.0
+  knmi = knmi.sort_values("date").reset_index(drop=True)
+
+  knmi["is_summer"] = knmi["tx_c"] >= 25.0
+  knmi["is_heatwave"] = 0
+
+  run_id = 0
+  run_ids = []
+  for is_sum in knmi["is_summer"].fillna(False):
+    if is_sum:
+      run_ids.append(run_id)
+    else:
+      run_ids.append(-1)
+      run_id += 1
+
+  knmi["spell_id"] = run_ids
+
+  for _, grp in knmi[knmi["spell_id"] >= 0].groupby("spell_id"):
+    is_consecutive = grp["date"].diff().dropna().eq(pd.Timedelta(days=1)).all()
+    if is_consecutive and len(grp) >= 5 and (grp["tx_c"] >= 30.0).sum() >= 3:
+      knmi.loc[grp.index, "is_heatwave"] = 1
+
+  return {
+      row["date"].strftime("%Y-%m-%d"): (
+          "heatwave" if int(row["is_heatwave"]) == 1 else "no_heatwave"
+      )
+      for _, row in knmi.iterrows()
+  }
     
 def determine_time_of_day(column_name):
-    """Determine the time of day based on the hour in the given LST column."""
-    if not column_name.startswith("LST_"):
-        return None
+  """Determine the time of day based on the hour in the given LST column."""
+  if not column_name.startswith("LST_") or " " not in column_name:
+    return None
 
-    time_str = column_name.split(" ")[1]
-    hour = int(time_str.split(":")[0])
+  time_str = column_name.split(" ", 1)[1]
+  hour = int(time_str.split(":")[0])
 
-    if 0 <= hour < 6:
-        return "Night"
-    elif 6 <= hour < 12:
-        return "Morning"
-    elif 12 <= hour < 18:
-        return "Afternoon"
-    else:
-        return "Evening"
+  if 0 <= hour < 6:
+    return "night"
+  elif 6 <= hour < 12:
+    return "morning"
+  elif 12 <= hour < 18:
+    return "afternoon"
+  else:
+    return "evening"
 
 def add_ecostress(grid):
-    tif_files = sorted(glob.glob(os.path.join(ECOSTRESS_DIR, "*.tif")))
-    if not tif_files:
-        raise FileNotFoundError(f"No .tif files in {ECOSTRESS_DIR}")
+  tif_files = sorted(glob.glob(os.path.join(ECOSTRESS_DIR, "*.tif")))
+  if not tif_files:
+    raise FileNotFoundError(f"No .tif files in {ECOSTRESS_DIR}")
 
-    pts = to_raster_crs(grid, tif_files[0]).geometry.centroid
-    coords = list(zip(pts.x, pts.y))
+  heatwave_lookup = load_knmi_heatwave_lookup()
 
-    new_cols = {}
-    for i, tif_path in enumerate(tif_files, 1):
-        m = re.search(r"\d{8}T\d{6}", os.path.basename(tif_path))
-        if m:
-            dt = datetime.strptime(m.group(0), "%Y%m%dT%H%M%S")
-            col = f"LST_{dt:%Y-%m-%d %H:%M:%S}"
-        else:
-            col = f"LST_{i}"
-        print(f"[{i}/{len(tif_files)}] {col}")
+  pts = to_raster_crs(grid, tif_files[0]).geometry.centroid
+  coords = list(zip(pts.x, pts.y))
 
-        with rasterio.open(tif_path) as src:
-            vals = np.array([v[0] for v in src.sample(coords)], dtype="float64")
-            if src.nodata is not None:
-                vals[vals == src.nodata] = np.nan
-        new_cols[col] = np.round(vals - 273.15, 2)  # Kelvin -> Celsius (NaN stays NaN)
+  new_cols = {}
+  meta_rows = []
 
-    grid = grid.join(gpd.pd.DataFrame(new_cols, index=grid.index))
+  for i, tif_path in enumerate(tif_files, 1):
+    m = re.search(r"\d{8}T\d{6}", os.path.basename(tif_path))
+    if m:
+      # 1. Lees timestamp uit bestandsnaam als UTC en zet om naar lokale tijd
+      dt_utc = datetime.strptime(m.group(0), "%Y%m%dT%H%M%S").replace(
+          tzinfo=timezone.utc
+      )
+      dt_nl = dt_utc.astimezone(NL_TZ)
 
-    # Gemiddelde LST per dagdeel (inclusief LST_Mean_Afternoon)
-    tod_cols = {"Night": [], "Morning": [], "Afternoon": [], "Evening": []}
-    for col in new_cols.keys():
-        tod = determine_time_of_day(col)
-        if tod:
-            tod_cols[tod].append(col)
+      col = f"LST_{dt_nl:%Y-%m-%d %H:%M:%S}"
+      date_str = dt_nl.strftime("%Y-%m-%d")
+      hw_label = heatwave_lookup.get(date_str, "unknown")
+    else:
+      dt_utc = None
+      dt_nl = None
+      col = f"LST_{i}"
+      date_str = None
+      hw_label = "unknown"
 
-    for tod, cols in tod_cols.items():
-        if cols:
-            grid[f"LST_Mean_{tod}"] = grid[cols].mean(axis=1).round(2)
-        else:
-            grid[f"LST_Mean_{tod}"] = np.nan
+    tod_label = determine_time_of_day(col)
+    print(f"[{i}/{len(tif_files)}] {col} | {tod_label} | {hw_label}")
 
-    return grid
-        
+    with rasterio.open(tif_path) as src:
+      vals = np.array([v[0] for v in src.sample(coords)], dtype="float64")
+      if src.nodata is not None:
+        vals[vals == src.nodata] = np.nan
 
+    new_cols[col] = np.round(vals - 273.15, 2)
+    meta_rows.append({
+        "column": col,
+        "filename": os.path.basename(tif_path),
+        "datetime_utc": dt_utc.isoformat() if dt_utc else None,
+        "datetime_nl": dt_nl.isoformat() if dt_nl else None,
+        "date_nl": date_str,
+        "time_of_day": tod_label,
+        "heatwave": hw_label,
+    })
+
+  grid = grid.join(pd.DataFrame(new_cols, index=grid.index))
+  meta_df = pd.DataFrame(meta_rows)
+
+  meta_path = os.path.splitext(OUTPUT_PATH)[0] + "_ecostress_labels.csv"
+  meta_df.to_csv(meta_path, index=False)
+
+  tod_groups = {"night": [], "morning": [], "afternoon": [], "evening": []}
+  for row in meta_rows:
+    if row["time_of_day"] in tod_groups:
+      tod_groups[row["time_of_day"]].append(row["column"])
+
+  for tod, cols in tod_groups.items():
+    grid[f"LST_Mean_{tod}"] = (
+        grid[cols].mean(axis=1).round(2) if cols else np.nan
+    )
+
+  hw_groups = {"heatwave": [], "no_heatwave": []}
+  for row in meta_rows:
+    if row["heatwave"] in hw_groups:
+      hw_groups[row["heatwave"]].append(row["column"])
+
+  for hw, cols in hw_groups.items():
+    grid[f"LST_Mean_{hw}"] = (
+        grid[cols].mean(axis=1).round(2) if cols else np.nan
+    )
+
+  return grid
 
 # =====================================================================
 # MAIN
 # =====================================================================
-if __name__ == "__main__":
+def run_neighbourhood(prefix, name):
+    set_neighbourhood(prefix, name)
+
     grid = load_grid_for_neighbourhood()
-
     grid = add_distance_to_sea(grid)
-    print("Distance to sea added.")
-
     for path, column_map in CITY_GRIDS.items():
         grid = add_citywide_grid_attributes(grid, path, column_map)
-    print("Land cover and shadow features added.")
-
     grid = add_tree_features(grid)
-    print("Tree features added.")
-
     grid = add_cell_pai_ret(grid)
-    print("Mean pai per grid cell added.")
-
     grid = add_ecostress(grid)
-    print("ECOSTRESS temperature data and time-of-day means added.")
 
     grid.to_file(OUTPUT_PATH, driver="GPKG")
     print(f"Saved {len(grid)} cells to {OUTPUT_PATH}")
+
+if __name__ == "__main__":
+    import traceback
+    failed = []
+    for i, (prefix, name) in enumerate(NEIGHBOURHOODS.items(), 1):
+        print(f"\n===== [{i}/{len(NEIGHBOURHOODS)}] {name} =====")
+        out = os.path.join(BASE, prefix, f"master_grid_{prefix}.gpkg")
+        if SKIP_EXISTING and os.path.exists(out):
+            print("  output exists, skipping")
+            continue
+        try:
+            run_neighbourhood(prefix, name)
+        except Exception:
+            traceback.print_exc()          # one failure doesn't stop the rest
+            failed.append(name)
+
+    parts = [gpd.read_file(os.path.join(BASE, p, f"master_grid_{p}.gpkg")) for p in NEIGHBOURHOODS]
+    master = pd.concat(parts, ignore_index=True)
+    master.to_file(os.path.join(BASE, "master_grid_denhaag.gpkg"), driver="GPKG")
+
+    print("\nDone." + (f" Failed: {failed}" if failed else " All succeeded."))
