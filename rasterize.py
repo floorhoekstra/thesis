@@ -35,7 +35,7 @@ NEIGHBOURHOODS = {
     "zeeheldenkwartier": "Zeeheldenkwartier",
     "zorgvliet": "Zorgvliet",
     }
-SKIP_EXISTING = True  # if True, skip rasterization if the output file already exists
+SKIP_EXISTING = False  # if True, skip rasterization if the output file already exists
 
 BASE = r"C:\Floor\Documenten\ENV-year-2\Thesis\Data"
 NBH_DIR = os.path.join(BASE, NEIGHBOURHOOD)
@@ -78,6 +78,14 @@ CITY_GRIDS = {
 
 METRIC_CRS = "EPSG:28992"  # RD New (meters)
 
+# Distance-to-water: a cell counts as "water" when its water percentage is
+# larger than WATER_MIN_PCT (0 = any water at all). Taken from the city-wide grid.
+WATER_GRID_PATH = os.path.join(BASE, "den_haag_grid_verharding_onverharding_water.gpkg")
+WATER_COLUMN = "percentage_water"
+WATER_MIN_PCT = 0.0
+_WATER_CELLS_CACHE = {}   # water cells are loaded once and reused for every neighbourhood
+
+GREEN_PATH = os.path.join(BASE, "SGH.gpkg")
 
 # =====================================================================
 # HELPERS
@@ -141,6 +149,57 @@ def add_distance_to_sea(grid):
     grid["dist_to_sea_km"] = np.round(grid["dist_to_sea_m"] / 1000.0, 3)
     return grid
 
+def load_water_cells():
+    """City-wide cells whose water percentage is > WATER_MIN_PCT (cached).
+    Uses the whole city, not just the neighbourhood, so water in the next
+    neighbourhood (or just across a border) is found too."""
+    if "cells" not in _WATER_CELLS_CACHE:
+        city = gpd.read_file(WATER_GRID_PATH)
+        if WATER_COLUMN not in city.columns:
+            raise KeyError(f"'{WATER_COLUMN}' not in {os.path.basename(WATER_GRID_PATH)}. "
+                           f"Available: {list(city.columns)}")
+        city = city.to_crs(METRIC_CRS)
+        water = city.loc[city[WATER_COLUMN] > WATER_MIN_PCT, ["geometry"]].reset_index(drop=True)
+        if water.empty:
+            raise ValueError(f"No cells with {WATER_COLUMN} > {WATER_MIN_PCT}.")
+        print(f"  {len(water)} water cells ({WATER_COLUMN} > {WATER_MIN_PCT}) of {len(city)} city cells")
+        _WATER_CELLS_CACHE["cells"] = water
+    return _WATER_CELLS_CACHE["cells"]
+
+
+def add_distance_to_water(grid):
+    """Distance (m) from each cell centroid to the nearest water cell.
+    A cell that itself contains water gets 0."""
+    water = load_water_cells().to_crs(grid.crs)
+
+    pts = gpd.GeoDataFrame(
+        {"grid_id": grid["grid_id"].values},
+        geometry=grid.geometry.centroid.values,
+        crs=grid.crs,
+    )
+    joined = gpd.sjoin_nearest(pts, water, how="left", distance_col="_d")
+    dist = joined.groupby("grid_id")["_d"].min()   # ties can duplicate rows
+
+    grid["dist_to_water_m"] = grid["grid_id"].map(dist).round(2)
+    grid["dist_to_water_km"] = (grid["dist_to_water_m"] / 1000.0).round(3)
+    return grid
+
+def distance_to_green(grid, green_path=GREEN_PATH, layer=None):
+    """Distance (m) from each cell centroid to the nearest polygon in the green gpkg.
+    A cell whose centroid lies inside a polygon gets 0."""
+    if grid.crs is None or grid.crs.is_geographic:
+        raise ValueError("Grid must be in a CRS with meters (e.g. EPSG:28992).")
+
+    green = gpd.read_file(green_path, layer=layer).to_crs(grid.crs)
+    green = green[green.geometry.notna() & ~green.geometry.is_empty][["geometry"]]
+
+    pts = gpd.GeoDataFrame(geometry=grid.geometry.centroid, crs=grid.crs)
+    joined = gpd.sjoin_nearest(pts, green, how="left", distance_col="_d")
+    dist = joined["_d"].groupby(level=0).min().reindex(grid.index)
+
+    grid["dist_to_green_m"] = dist.round(2)
+    grid["dist_to_green_km"] = (dist / 1000.0).round(3)
+    return grid
 
 def add_citywide_grid_attributes(grid, path, column_map):
     """Copy attributes from a city-wide grid to our cells, using the
@@ -395,6 +454,8 @@ def run_neighbourhood(prefix, name):
 
     grid = load_grid_for_neighbourhood()
     grid = add_distance_to_sea(grid)
+    grid = add_distance_to_water(grid)
+    grid = distance_to_green(grid)
     for path, column_map in CITY_GRIDS.items():
         grid = add_citywide_grid_attributes(grid, path, column_map)
     grid = add_tree_features(grid)
