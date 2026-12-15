@@ -77,7 +77,7 @@ NEIGHBORHOOD_FILES = {
     # "Schildersbuurt": "schildersbuurt/master_grid_schildersbuurt.gpkg",
     # "Valkenboskwartier": "valkenboskwartier/master_grid_valkenboskwartier.gpkg",
     # "Zorgvliet": "zorgvliet/master_grid_zorgvliet.gpkg",
-    "Den_Haag": "master_grid_denhaag_zonder_water.gpkg",
+    "Den_Haag": "master_grid_denhaag.gpkg",
 }
 CRS = "EPSG:28992"  # Amersfoort / RD New
 
