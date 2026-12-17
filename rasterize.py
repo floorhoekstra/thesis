@@ -83,7 +83,7 @@ CITY_GRIDS = {
         "percentage_onverhard":  "percentage_unpaved",
         "percentage_water":      "percentage_water",
     },
-    os.path.join(BASE, "den_haag_grid_sky_view_factor.gpkg"): {
+    os.path.join(BASE, "den_haag_grid_sky_view_factor_water.gpkg"): {
         "svf_mean": "sky_view_factor",
     },
     os.path.join(BASE, "den_haag_grid_albedo.gpkg"): {
