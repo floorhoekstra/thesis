@@ -22,7 +22,7 @@ RADIUS = 2.5                # zoekstraal
 VERTICAL_RESOLUTION = 1.5   # hoogte van een laag
 MIN_PTS_PER_CLUSTER = 3     # minimaal aantal punten voor een boomkern
 
-N_VISUALIZE = 0             # aantal voorbeeldbomen om te tonen (0 = geen)
+N_VISUALIZE = 3             # aantal voorbeeldbomen om te tonen (0 = geen)
 
 PARAM_TAG = f"{RADIUS}_{VERTICAL_RESOLUTION}_{MIN_PTS_PER_CLUSTER}"
 MERGED_OUTPUT_NAME = f"{WIJK}_alle_bomen_{PARAM_TAG}.gpkg"

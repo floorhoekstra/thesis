@@ -11,8 +11,8 @@ from shapely.geometry import MultiPoint, MultiPolygon, Polygon, box
 from shapely.ops import unary_union
 
 # --- Instellingen ---------------------------------------------------------
-CROWN_METHOD = "convex_hull"   # "convex_hull", "voxel" of "voxel_filled"
-VOXEL_SIZE = 0.5               # ribbe van een voxel in meter (alleen voor voxel-methodes)
+CROWN_METHOD = "voxel"   # "convex_hull", "voxel" of "voxel_filled"
+VOXEL_SIZE = 1              # ribbe van een voxel in meter (alleen voor voxel-methodes)
 
 # Bermudez et al., 2026: AGB = exp(a) * (CA * H) ** b
 BERMUDEZ_A = 3.0863
