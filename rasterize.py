@@ -14,16 +14,36 @@ import pandas as pd
 # =====================================================================
 # CONFIG - only edit this block when switching neighbourhood
 # =====================================================================
-NEIGHBOURHOOD = "bomenbuurt"            # folder / file prefix
-NEIGHBOURHOOD_NAME = "Bomen- en Bloemenbuurt"       # name as in the boundary file
+NEIGHBOURHOOD = "archipelbuurt"            # folder / file prefix
+NEIGHBOURHOOD_NAME = "Archipelbuurt"       # name as in the boundary file
 
 NEIGHBOURHOODS = {
+    "archipelbuurt": "Archipelbuurt",
+    "belgisch": "Belgisch Park",
+    "benoordenhout": "Benoordenhout",
+    "bezuidenhout": "Bezuidenhout",
+    "binckhorst": "Binckhorst",
+    "bohemen": "Bohemen en Meer en Bos",
     "bomenbuurt": "Bomen- en Bloemenbuurt",
+    "bouwlust": "Bouwlust",
     "centrum": "Centrum",
     "duindorp": "Duindorp",
     "duinoord": "Duinoord",
+    "forepark": "Forepark",
     "geuzenkwartier": "Geuzen- en Statenkwartier",
     "groentemarkt": "Groente- en Fruitmarkt",
+    "haagsebos": "Haagse Bos",
+    "hoornwijk": "Hoornwijk",
+    "kijkduin": "Kijkduin en Ockenburgh",
+    "kraayenstein": "Kraayenstein en Vroondaal",
+    "laakkwartier": "Laakkwartier en Spoorwijk",
+    "leidschenveen": "Leidschenveen",
+    "leyenburg": "Leyenburg",
+    "loosduinen": "Loosduinen",
+    "mariahoeve": "Mariahoeve en Marlot",
+    "moerwijk": "Moerwijk",
+    "morgenstond": "Morgenstond",
+    "oostduinen": "Oostduinen",
     "regentessekwartier": "Regentessekwartier",
     "rustenburg": "Rustenburg en Oostbroek",
     "scheveningen": "Scheveningen",
@@ -31,11 +51,19 @@ NEIGHBOURHOODS = {
     "stationsbuurt": "Stationsbuurt",
     "transvaalkwartier": "Transvaalkwartier",
     "valkenboskwartier": "Valkenboskwartier",
+    "stolkpark": "Van Stolkpark en Scheveningse Bosjes",
     "vogelwijk": "Vogelwijk",
+    "vruchtenbuurt": "Vruchtenbuurt",
+    "waldeck": "Waldeck",
+    "wateringse": "Wateringse Veld",
+    "westbroekpark": "Westbroekpark en Duttendel",
+    "willemspark": "Willemspark",
+    "ypenburg": "Ypenburg",
     "zeeheldenkwartier": "Zeeheldenkwartier",
     "zorgvliet": "Zorgvliet",
+    "zuiderpark": "Zuiderpark",
     }
-SKIP_EXISTING = False  # if True, skip rasterization if the output file already exists
+SKIP_EXISTING = True  # if True, skip rasterization if the output file already exists
 
 BASE = r"C:\Floor\Documenten\ENV-year-2\Thesis\Data"
 NBH_DIR = os.path.join(BASE, NEIGHBOURHOOD)
@@ -43,23 +71,23 @@ NBH_DIR = os.path.join(BASE, NEIGHBOURHOOD)
 # Neighbourhood-specific inputs
 CITY_GRID_PATH = os.path.join(BASE, "den_haag_grid_land_only.gpkg")
 TREES_PATH  = os.path.join(NBH_DIR, f"{NEIGHBOURHOOD}_alle_boom_features.gpkg")
-TREES_LAI_PATH = os.path.join(NBH_DIR, f"{NEIGHBOURHOOD}_alle_boom_features.gpkg")
+# TREES_LAI_PATH = os.path.join(NBH_DIR, f"{NEIGHBOURHOOD}_alle_boom_features.gpkg")
 OUTPUT_PATH = os.path.join(NBH_DIR, f"master_grid_{NEIGHBOURHOOD}.gpkg")
 
-BUILDINGS_PATH = os.path.join(BASE, "2023_3d_hoogtestatistieken_gebouwen.gpkg")   # building footprints (BGT/BAG panden), polygons
-BUILDINGS_LAYER = None                                         # layer name if the gpkg has several
+# BUILDINGS_PATH = os.path.join(BASE, "2023_3d_hoogtestatistieken_gebouwen.gpkg")   # building footprints (BGT/BAG panden), polygons
+# BUILDINGS_LAYER = None                                         # layer name if the gpkg has several
 
 # Building height (optional): a gpkg with building footprints AND heights, e.g. the 3D BAG gpkg
 # (3dbag.nl/en/download) or PDOK "3D Basisvoorziening - 2D gebouwen met hoogte-attributen".
 # The plain BAG has no height. None = skip building_height_* completely.
-BUILDING_HEIGHT_PATH = os.path.join(BASE, "2023_3d_hoogtestatistieken_gebouwen.gpkg")          # e.g. os.path.join(BASE, "3dbag_den_haag.gpkg")
-BUILDING_HEIGHT_LAYER = None
-BUILDING_HEIGHT_COL = None           # ready-made height above ground in m, if the file has one; else the two below are used
-BUILDING_ROOF_COL = "rf_h_roof_70p"   # 3D BAG roof elevation in m NAP (70th percentile; use b3_h_dak_max for the highest point)
-BUILDING_GROUND_COL = "rf_h_ground"  # 3D BAG ground elevation in m NAP; height = roof - ground
-BUILDING_QUALITY_COL = "rf_success"          # e.g. "b3_kwaliteitsindicator": keep only buildings where it is True
-BUILDING_EXCLUDE_COL = "rf_is_glass_roof"
-BUILDING_MIN_HEIGHT, BUILDING_MAX_HEIGHT = 2.0, 200.0   # heights outside this range are treated as errors
+# BUILDING_HEIGHT_PATH = os.path.join(BASE, "2023_3d_hoogtestatistieken_gebouwen.gpkg")          # e.g. os.path.join(BASE, "3dbag_den_haag.gpkg")
+# BUILDING_HEIGHT_LAYER = None
+# BUILDING_HEIGHT_COL = None           # ready-made height above ground in m, if the file has one; else the two below are used
+# BUILDING_ROOF_COL = "rf_h_roof_70p"   # 3D BAG roof elevation in m NAP (70th percentile; use b3_h_dak_max for the highest point)
+# BUILDING_GROUND_COL = "rf_h_ground"  # 3D BAG ground elevation in m NAP; height = roof - ground
+# BUILDING_QUALITY_COL = "rf_success"          # e.g. "b3_kwaliteitsindicator": keep only buildings where it is True
+# BUILDING_EXCLUDE_COL = "rf_is_glass_roof"
+# BUILDING_MIN_HEIGHT, BUILDING_MAX_HEIGHT = 2.0, 200.0   # heights outside this range are treated as errors
 
 # City-wide inputs
 BOUNDARIES_PATH = os.path.join(BASE, "wijken_denhaag.gpkg")   # <- adjust
@@ -243,83 +271,83 @@ def add_citywide_grid_attributes(grid, path, column_map):
         print(f"  Warning: {n_missing} cells found no match in {os.path.basename(path)}")
     return grid
 
-def add_building_coverage(grid, buildings_path=BUILDINGS_PATH, layer=BUILDINGS_LAYER):
-    """building_coverage: % of each cell covered by building footprints.
-    paved_other: percentage_paved minus building_coverage, i.e. paved ground without roofs
-    (needs percentage_paved, so call this after the city-wide grid attributes).
-    Together with percentage_unpaved these add up to ~100%: use building_coverage + paved_other
-    in a model, NOT together with percentage_paved (it is their sum)."""
-    # only read the buildings that overlap this neighbourhood (reprojected automatically)
-    bld = gpd.read_file(buildings_path, layer=layer, bbox=grid.geometry)
-    bld = bld.to_crs(grid.crs)
-    bld = bld[bld.geometry.notna() & ~bld.geometry.is_empty & bld.geom_type.isin(["Polygon", "MultiPolygon"])]
-    bld["geometry"] = bld.geometry.make_valid()
+# def add_building_coverage(grid, buildings_path=BUILDINGS_PATH, layer=BUILDINGS_LAYER):
+#     """building_coverage: % of each cell covered by building footprints.
+#     paved_other: percentage_paved minus building_coverage, i.e. paved ground without roofs
+#     (needs percentage_paved, so call this after the city-wide grid attributes).
+#     Together with percentage_unpaved these add up to ~100%: use building_coverage + paved_other
+#     in a model, NOT together with percentage_paved (it is their sum)."""
+#     # only read the buildings that overlap this neighbourhood (reprojected automatically)
+#     bld = gpd.read_file(buildings_path, layer=layer, bbox=grid.geometry)
+#     bld = bld.to_crs(grid.crs)
+#     bld = bld[bld.geometry.notna() & ~bld.geometry.is_empty & bld.geom_type.isin(["Polygon", "MultiPolygon"])]
+#     bld["geometry"] = bld.geometry.make_valid()
 
-    cell_area = grid.geometry.area
-    if bld.empty:
-        print("  WARNING: no buildings found in this neighbourhood -> building_coverage = 0")
-        grid["building_coverage"] = 0.0
-    else:
-        # merge touching/overlapping footprints, so no area is counted twice
-        merged = gpd.GeoDataFrame(
-            geometry=gpd.GeoSeries([unary_union(list(bld.geometry))], crs=grid.crs).explode(index_parts=False),
-            crs=grid.crs)
-        inter = gpd.overlay(merged, grid[["grid_id", "geometry"]], how="intersection", keep_geom_type=True)
-        built = inter.geometry.area.groupby(inter["grid_id"]).sum()
-        grid["building_coverage"] = (grid["grid_id"].map(built).fillna(0.0) / cell_area * 100).clip(0, 100).round(2)
-        print(f"  building_coverage: mean {grid['building_coverage'].mean():.1f}%, "
-              f"{(grid['building_coverage'] > 0).mean():.0%} of the cells have buildings")
+#     cell_area = grid.geometry.area
+#     if bld.empty:
+#         print("  WARNING: no buildings found in this neighbourhood -> building_coverage = 0")
+#         grid["building_coverage"] = 0.0
+#     else:
+#         # merge touching/overlapping footprints, so no area is counted twice
+#         merged = gpd.GeoDataFrame(
+#             geometry=gpd.GeoSeries([unary_union(list(bld.geometry))], crs=grid.crs).explode(index_parts=False),
+#             crs=grid.crs)
+#         inter = gpd.overlay(merged, grid[["grid_id", "geometry"]], how="intersection", keep_geom_type=True)
+#         built = inter.geometry.area.groupby(inter["grid_id"]).sum()
+#         grid["building_coverage"] = (grid["grid_id"].map(built).fillna(0.0) / cell_area * 100).clip(0, 100).round(2)
+#         print(f"  building_coverage: mean {grid['building_coverage'].mean():.1f}%, "
+#               f"{(grid['building_coverage'] > 0).mean():.0%} of the cells have buildings")
 
-    if "percentage_paved" in grid.columns:
-        other = grid["percentage_paved"] - grid["building_coverage"]
-        n_neg = int((other < -1).sum())          # buildings cover clearly more than the paved share
-        if n_neg:
-            print(f"  note: paved_other < 0 in {n_neg} cells ({n_neg / len(grid):.1%}); clipped to 0. "
-                  f"Buildings and the paving data may come from different sources.")
-        grid["paved_other"] = other.clip(lower=0).round(2)
-    return grid
+#     if "percentage_paved" in grid.columns:
+#         other = grid["percentage_paved"] - grid["building_coverage"]
+#         n_neg = int((other < -1).sum())          # buildings cover clearly more than the paved share
+#         if n_neg:
+#             print(f"  note: paved_other < 0 in {n_neg} cells ({n_neg / len(grid):.1%}); clipped to 0. "
+#                   f"Buildings and the paving data may come from different sources.")
+#         grid["paved_other"] = other.clip(lower=0).round(2)
+#     return grid
 
 
-def add_building_height(grid, path=BUILDING_HEIGHT_PATH, layer=BUILDING_HEIGHT_LAYER):
-    """building_height_mean: mean building height (m above ground) over the BUILT area of the cell,
-    weighted by footprint area; NaN where the cell has no buildings.
-    building_height_cell: the same height averaged over the WHOLE cell (0 without buildings), i.e. the
-    building volume per m2 of ground. Has no missing values, but correlates strongly with building_coverage."""
-    if path is None:
-        return grid
-    bld = gpd.read_file(path, layer=layer, bbox=grid.geometry).to_crs(grid.crs)
+# def add_building_height(grid, path=BUILDING_HEIGHT_PATH, layer=BUILDING_HEIGHT_LAYER):
+#     """building_height_mean: mean building height (m above ground) over the BUILT area of the cell,
+#     weighted by footprint area; NaN where the cell has no buildings.
+#     building_height_cell: the same height averaged over the WHOLE cell (0 without buildings), i.e. the
+#     building volume per m2 of ground. Has no missing values, but correlates strongly with building_coverage."""
+#     if path is None:
+#         return grid
+#     bld = gpd.read_file(path, layer=layer, bbox=grid.geometry).to_crs(grid.crs)
 
-    need = [BUILDING_HEIGHT_COL] if BUILDING_HEIGHT_COL else [BUILDING_ROOF_COL, BUILDING_GROUND_COL]
-    need += [c for c in (BUILDING_QUALITY_COL, BUILDING_EXCLUDE_COL) if c]
-    missing = [c for c in need if c not in bld.columns]
-    if missing:
-        raise KeyError(f"{missing} not in {os.path.basename(path)}. Available: {list(bld.columns)}. "
-                       f"Set BUILDING_HEIGHT_COL, or BUILDING_ROOF_COL and BUILDING_GROUND_COL.")
+#     need = [BUILDING_HEIGHT_COL] if BUILDING_HEIGHT_COL else [BUILDING_ROOF_COL, BUILDING_GROUND_COL]
+#     need += [c for c in (BUILDING_QUALITY_COL, BUILDING_EXCLUDE_COL) if c]
+#     missing = [c for c in need if c not in bld.columns]
+#     if missing:
+#         raise KeyError(f"{missing} not in {os.path.basename(path)}. Available: {list(bld.columns)}. "
+#                        f"Set BUILDING_HEIGHT_COL, or BUILDING_ROOF_COL and BUILDING_GROUND_COL.")
 
-    height = (pd.to_numeric(bld[BUILDING_HEIGHT_COL], errors="coerce") if BUILDING_HEIGHT_COL
-              else pd.to_numeric(bld[BUILDING_ROOF_COL], errors="coerce")
-                   - pd.to_numeric(bld[BUILDING_GROUND_COL], errors="coerce"))
-    ok = (bld.geometry.notna() & ~bld.geometry.is_empty
-          & bld.geom_type.isin(["Polygon", "MultiPolygon"])
-          & height.between(BUILDING_MIN_HEIGHT, BUILDING_MAX_HEIGHT))
-    if BUILDING_QUALITY_COL:
-        ok &= bld[BUILDING_QUALITY_COL].fillna(False).astype(bool)
-    if BUILDING_EXCLUDE_COL:
-        ok &= ~bld[BUILDING_EXCLUDE_COL].fillna(False).astype(bool)
-    print(f"  building heights: {int(ok.sum())} of {len(bld)} buildings usable "
-          f"(median {height[ok].median():.1f} m, max {height[ok].max():.0f} m)")
+#     height = (pd.to_numeric(bld[BUILDING_HEIGHT_COL], errors="coerce") if BUILDING_HEIGHT_COL
+#               else pd.to_numeric(bld[BUILDING_ROOF_COL], errors="coerce")
+#                    - pd.to_numeric(bld[BUILDING_GROUND_COL], errors="coerce"))
+#     ok = (bld.geometry.notna() & ~bld.geometry.is_empty
+#           & bld.geom_type.isin(["Polygon", "MultiPolygon"])
+#           & height.between(BUILDING_MIN_HEIGHT, BUILDING_MAX_HEIGHT))
+#     if BUILDING_QUALITY_COL:
+#         ok &= bld[BUILDING_QUALITY_COL].fillna(False).astype(bool)
+#     if BUILDING_EXCLUDE_COL:
+#         ok &= ~bld[BUILDING_EXCLUDE_COL].fillna(False).astype(bool)
+#     print(f"  building heights: {int(ok.sum())} of {len(bld)} buildings usable "
+#           f"(median {height[ok].median():.1f} m, max {height[ok].max():.0f} m)")
 
-    blds = gpd.GeoDataFrame({"h": height[ok].to_numpy()},
-                            geometry=bld.geometry[ok].make_valid().to_numpy(), crs=grid.crs)
-    inter = gpd.overlay(blds, grid[["grid_id", "geometry"]], how="intersection", keep_geom_type=True)
-    inter["area"] = inter.geometry.area
-    inter["area_h"] = inter["area"] * inter["h"]
-    g = inter.groupby("grid_id")[["area", "area_h"]].sum()
+#     blds = gpd.GeoDataFrame({"h": height[ok].to_numpy()},
+#                             geometry=bld.geometry[ok].make_valid().to_numpy(), crs=grid.crs)
+#     inter = gpd.overlay(blds, grid[["grid_id", "geometry"]], how="intersection", keep_geom_type=True)
+#     inter["area"] = inter.geometry.area
+#     inter["area_h"] = inter["area"] * inter["h"]
+#     g = inter.groupby("grid_id")[["area", "area_h"]].sum()
 
-    cell_area = grid.geometry.area
-    grid["building_height_mean"] = grid["grid_id"].map(g["area_h"] / g["area"]).round(2)
-    grid["building_height_cell"] = (grid["grid_id"].map(g["area_h"]).fillna(0.0) / cell_area).round(2)
-    return grid
+#     cell_area = grid.geometry.area
+#     grid["building_height_mean"] = grid["grid_id"].map(g["area_h"] / g["area"]).round(2)
+#     grid["building_height_cell"] = (grid["grid_id"].map(g["area_h"]).fillna(0.0) / cell_area).round(2)
+#     return grid
 
 def add_tree_features(grid):
     trees = gpd.read_file(TREES_PATH).to_crs(grid.crs)
@@ -340,45 +368,45 @@ def add_tree_features(grid):
     grid[cols] = grid[cols].fillna(0)
     return grid
 
-def add_cell_pai_ret(grid, lai_path=None):
-  """Bereken per 20x20 m gridcel het gemiddelde van pai_ret over de hele cel (inclusief open ruimte)."""
-  lai_path = lai_path or TREES_LAI_PATH
-  grid = grid.copy()
-  grid["_cell_area"] = grid.geometry.area
+# def add_cell_pai_ret(grid, lai_path=None):
+#   """Bereken per 20x20 m gridcel het gemiddelde van pai_ret over de hele cel (inclusief open ruimte)."""
+#   lai_path = lai_path or TREES_LAI_PATH
+#   grid = grid.copy()
+#   grid["_cell_area"] = grid.geometry.area
 
-  trees_lai = gpd.read_file(lai_path).to_crs(grid.crs)
-  if "pai_ret" not in trees_lai.columns:
-    raise KeyError(f"'pai_ret' niet gevonden in {lai_path}.")
+#   trees_lai = gpd.read_file(lai_path).to_crs(grid.crs)
+#   if "pai_ret" not in trees_lai.columns:
+#     raise KeyError(f"'pai_ret' niet gevonden in {lai_path}.")
 
-  grid_union = grid.geometry.unary_union
-  trees_lai = trees_lai[
-      trees_lai["pai_ret"].notna() & trees_lai.intersects(grid_union)
-  ].copy()
+#   grid_union = grid.geometry.unary_union
+#   trees_lai = trees_lai[
+#       trees_lai["pai_ret"].notna() & trees_lai.intersects(grid_union)
+#   ].copy()
 
-  if trees_lai.empty:
-    grid["pai"] = 0.0
-    return grid.drop(columns=["_cell_area"])
+#   if trees_lai.empty:
+#     grid["pai"] = 0.0
+#     return grid.drop(columns=["_cell_area"])
 
-  inter = gpd.overlay(
-      trees_lai[["pai_ret", "geometry"]],
-      grid[["grid_id", "_cell_area", "geometry"]],
-      how="intersection",
-  )
-  inter["inter_area"] = inter.geometry.area
-  inter = inter[inter["inter_area"] > 0].copy()
+#   inter = gpd.overlay(
+#       trees_lai[["pai_ret", "geometry"]],
+#       grid[["grid_id", "_cell_area", "geometry"]],
+#       how="intersection",
+#   )
+#   inter["inter_area"] = inter.geometry.area
+#   inter = inter[inter["inter_area"] > 0].copy()
 
-  if inter.empty:
-    grid["pai"] = 0.0
-    return grid.drop(columns=["_cell_area"])
+#   if inter.empty:
+#     grid["pai"] = 0.0
+#     return grid.drop(columns=["_cell_area"])
 
-  inter["weighted_pai"] = inter["pai_ret"] * inter["inter_area"]
-  weighted_sum = inter.groupby("grid_id")["weighted_pai"].sum()
+#   inter["weighted_pai"] = inter["pai_ret"] * inter["inter_area"]
+#   weighted_sum = inter.groupby("grid_id")["weighted_pai"].sum()
 
-  grid["pai"] = (
-      (grid["grid_id"].map(weighted_sum).fillna(0.0) / grid["_cell_area"])
-      .round(2)
-  )
-  return grid.drop(columns=["_cell_area"])
+#   grid["pai"] = (
+#       (grid["grid_id"].map(weighted_sum).fillna(0.0) / grid["_cell_area"])
+#       .round(2)
+#   )
+#   return grid.drop(columns=["_cell_area"])
 
 def load_knmi_heatwave_lookup(knmi_path=KNMI_PATH, station=KNMI_STATION):
   """Geeft een dict terug: {'YYYY-MM-DD': 'heatwave' | 'no_heatwave'} voor De Bilt (260)."""
@@ -550,10 +578,10 @@ def run_neighbourhood(prefix, name):
     grid = distance_to_green(grid)
     for path, column_map in CITY_GRIDS.items():
         grid = add_citywide_grid_attributes(grid, path, column_map)
-    grid = add_building_coverage(grid)
-    grid = add_building_height(grid)
+    # grid = add_building_coverage(grid)
+    # grid = add_building_height(grid)
     grid = add_tree_features(grid)
-    grid = add_cell_pai_ret(grid)
+    # grid = add_cell_pai_ret(grid)
     grid = add_ecostress(grid)
 
     grid.to_file(OUTPUT_PATH, driver="GPKG")
@@ -576,6 +604,6 @@ if __name__ == "__main__":
 
     parts = [gpd.read_file(os.path.join(BASE, p, f"master_grid_{p}.gpkg")) for p in NEIGHBOURHOODS]
     master = pd.concat(parts, ignore_index=True)
-    master.to_file(os.path.join(BASE, "master_grid_denhaag.gpkg"), driver="GPKG")
+    master.to_file(os.path.join(BASE, "master_grid_denhaag_whole.gpkg"), driver="GPKG")
 
     print("\nDone." + (f" Failed: {failed}" if failed else " All succeeded."))
